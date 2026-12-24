@@ -14,21 +14,32 @@ export function appUrl(name: (typeof apps)[number]['name']) {
     : `https://${name}.${domain}`
 }
 
+const person = {
+  '@context': 'https://schema.org',
+  '@type': 'Person',
+  name: 'Enes Yıldız',
+  url: `https://${domain}/`,
+  jobTitle: 'Computer engineer',
+  sameAs: ['https://github.com/enesoglu', 'https://www.linkedin.com/in/enesoglu'],
+}
+
 export function metadata(page: (typeof pages)[number] | 'home' | 'nothing', description: string) {
   const title = page === 'home' ? domain : `${domain}/${page}`
   const origin = `https://${domain}`
-  const url = origin + (page === 'home' ? '/' : page === 'nothing' ? '/404.html' : `/${page}`)
+  const url = origin + (page === 'home' ? '/' : `/${page}`)
   const image = `${origin}/social/${page}.png`
   return [
     { title },
     { name: 'description', content: description },
-    { tagName: 'link' as const, rel: 'canonical', href: url },
     { property: 'og:type', content: 'website' },
     { property: 'og:title', content: title },
     { property: 'og:description', content: description },
-    { property: 'og:url', content: url },
     { property: 'og:image', content: image },
     { name: 'twitter:card', content: 'summary_large_image' },
-    ...(page === 'nothing' ? [{ name: 'robots', content: 'noindex' }] : []),
+    // A missing page has no address of its own to announce.
+    ...(page === 'nothing'
+      ? [{ name: 'robots', content: 'noindex' }]
+      : [{ tagName: 'link' as const, rel: 'canonical', href: url }, { property: 'og:url', content: url }]),
+    ...(page === 'home' ? [{ 'script:ld+json': person }] : []),
   ]
 }

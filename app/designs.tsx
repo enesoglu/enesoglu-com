@@ -3,7 +3,7 @@ import { metadata } from './content'
 import { Page } from './page'
 import { posters, type Poster } from './posters'
 
-export const meta = () => metadata('designs', 'Posters designed by Enes Yıldız.')
+export const meta = () => metadata('designs', 'A gallery of posters on Enes Yıldız’s site.')
 
 function posterUrl(poster: Poster, size: number) {
   return `/posters/${poster.slug}-${size}.webp`
