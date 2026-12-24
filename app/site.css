@@ -358,8 +358,6 @@
   .page-nav a[aria-current='page']::before { width: 8px; }
 
   .lead { font-size: 24px; line-height: 1.3; letter-spacing: -.015em; }
-  .page-about { display: flex; flex-direction: column; min-height: 100svh; }
-  .page-about .action { margin-top: auto; }
   .action { width: 100%; }
   .link-row .chevron { display: none; }
   .project-row {
