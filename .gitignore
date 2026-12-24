@@ -3,4 +3,6 @@ build/
 dist/
 .react-router/
 .gate.log
+test-results/
+playwright-report/
 *.local

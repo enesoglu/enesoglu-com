@@ -1,0 +1,97 @@
+/*
+ * enesoglu brand tokens. Tailwind CSS v4: import after `@import 'tailwindcss';`
+ * Set data-app="rolla | receipt | qr | cv | relay" on an app's root; `accent` follows it.
+ * enesoglu.com is light by default; apps follow the device. Dark = data-theme="dark" on <html>.
+ * Outside Tailwind, turn both `@theme` blocks into `:root` and set data-app on <html>.
+ */
+@theme {
+  --font-sans: 'Onest', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+
+  --color-ink: #0e0e0e;
+  --color-paper: #ffffff;
+  --color-fixed: #8c8c8c; /* large type only (24px and up): 3.4:1 on white */
+  --color-quiet: #6b6b6b; /* small secondary text: 5.3:1 on white */
+  --color-line: #d9d9d9;
+  --color-edge: #8c8c8c; /* borders of inputs, switches, checkboxes: 3.4:1 on white */
+  --color-error: #c4122a; /* error text and destructive actions: 6:1 on white */
+
+  --color-rolla: #1747ff;
+  --color-rolla-partner: #ffc71f;
+  --color-receipt: #008748;
+  --color-qr: #d61f34;
+  --color-cv: #8021ff;
+  --color-relay: #02205c;
+  --color-relay-partner: #ee6530; /* the cable: shapes only, never text */
+
+  --radius-control: 0.875rem;
+  --ease-brand: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Fields keep the same vivid colour in both themes, except relay: night blue would vanish on the dark page. `accent-text` is for coloured type and shapes on the page. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-ink: #ffffff;
+  --color-paper: #0e0e0e;
+  --color-fixed: #787878; /* large type only: 4.4:1 on ink black */
+  --color-quiet: #a3a3a3;
+  --color-line: #303030;
+  --color-edge: #787878;
+  --color-error: #ff6b78;
+}
+
+/* inline, so the value is read where the class is used and data-app can sit on any element */
+@theme inline {
+  --color-accent: var(--app-accent, #0e0e0e);
+  --color-on-accent: var(--app-on-accent, var(--color-paper));
+  --color-accent-partner: var(--app-partner, #ffffff);
+  --color-accent-text: var(--app-accent-text, var(--color-ink));
+}
+
+[data-app='rolla'] {
+  --app-accent: #1747ff;
+  --app-on-accent: #ffffff;
+  --app-accent-text: #1747ff;
+  --app-partner: #ffc71f;
+}
+[data-app='receipt'] {
+  --app-accent: #008748;
+  --app-on-accent: #ffffff;
+  --app-accent-text: #008748;
+}
+[data-app='qr'] {
+  --app-accent: #d61f34;
+  --app-on-accent: #ffffff;
+  --app-accent-text: #d61f34;
+}
+[data-app='cv'] {
+  --app-accent: #8021ff;
+  --app-on-accent: #ffffff;
+  --app-accent-text: #8021ff;
+}
+[data-theme='dark'] [data-app='rolla'],
+[data-theme='dark'][data-app='rolla'] {
+  --app-accent-text: #5478ff;
+}
+[data-theme='dark'] [data-app='receipt'],
+[data-theme='dark'][data-app='receipt'] {
+  --app-accent-text: #00b35f;
+}
+[data-theme='dark'] [data-app='qr'],
+[data-theme='dark'][data-app='qr'] {
+  --app-accent-text: #f2495a;
+}
+[data-theme='dark'] [data-app='cv'],
+[data-theme='dark'][data-app='cv'] {
+  --app-accent-text: #a366ff;
+}
+[data-app='relay'] {
+  --app-accent: #02205c;
+  --app-on-accent: #ffffff;
+  --app-accent-text: #02205c;
+  --app-partner: #ee6530;
+}
+[data-theme='dark'] [data-app='relay'],
+[data-theme='dark'][data-app='relay'] {
+  --app-accent: #0b5cad;
+  --app-accent-text: #5ba3ee;
+}
