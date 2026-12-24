@@ -92,6 +92,6 @@
 }
 [data-theme='dark'] [data-app='relay'],
 [data-theme='dark'][data-app='relay'] {
-  --app-accent: #0b5cad;
+  --app-accent: #146ecb;
   --app-accent-text: #5ba3ee;
 }
