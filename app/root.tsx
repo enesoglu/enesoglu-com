@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Links, Meta, Outlet, Scripts, useLocation } from 'react-router'
+import onest from '@fontsource-variable/onest/files/onest-latin-wght-normal.woff2?url'
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation, type LinksFunction } from 'react-router'
 import './site.css'
+
+// The one font file every page needs, fetched before the stylesheet asks for it.
+export const links: LinksFunction = () => [
+  { rel: 'preload', href: onest, as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
+]
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -16,6 +22,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         {children}
+        <ScrollRestoration />
         <Scripts />
       </body>
     </html>

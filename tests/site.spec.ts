@@ -32,8 +32,9 @@ test('links, route metadata, real 404 and same-origin resources under CSP', asyn
     expect(response?.headers()['content-security-policy']).toContain("default-src 'none'")
     expect(response?.headers()['cache-control']).toContain('no-cache')
     await expect(page).toHaveTitle(missing ? 'enesoglu.com/nothing' : `enesoglu.com${path === '/' ? '' : path}`)
-    const canonical = missing ? '/404.html' : path
-    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', `https://enesoglu.com${canonical}`)
+    if (missing) await expect(page.locator('link[rel=canonical]')).toHaveCount(0)
+    else await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', `https://enesoglu.com${path}`)
+    expect(response?.headers()['strict-transport-security']).toContain('max-age=')
     await expect(page.locator('meta[name=description]')).not.toHaveAttribute('content', '')
     const social = await page.locator('meta[property="og:image"]').getAttribute('content')
     expect(social).toMatch(/^https:\/\/enesoglu\.com\/social\/[\w-]+\.png$/)
@@ -246,6 +247,84 @@ for (const theme of ['light', 'dark']) {
     }
   })
 }
+
+test('dark page: app shapes take the lighter accent, partners keep their colour', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
+  await page.goto('/projects')
+  const accents = ['rgb(84, 120, 255)', 'rgb(0, 179, 95)', 'rgb(242, 73, 90)', 'rgb(163, 102, 255)', 'rgb(91, 163, 238)']
+  for (const [index, { name }] of apps.entries()) {
+    await expect(page.locator(`.shape[data-app=${name}]`)).toHaveCSS('fill', accents[index])
+  }
+  await expect(page.locator('.shape[data-app=relay] .shape-partner')).toHaveCSS('fill', 'rgb(238, 101, 48)')
+})
+
+test('reduced motion: the hovered name changes colour and nothing covers it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const relay = page.getByRole('link', { name: 'relay.enesoglu.com', exact: true })
+  await relay.hover()
+  await expect(relay.locator('.app-name')).toHaveCSS('color', 'rgb(2, 32, 92)')
+  await expect(relay.locator('.app-name')).toHaveCSS('translate', 'none')
+  await expect(relay.locator('.app-shape')).toBeHidden()
+})
+
+test('320 px: nothing is cut off or scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const path of routes) {
+    await page.goto(path)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(320)
+    for (const prefix of await page.locator('.prefix').all()) {
+      expect((await prefix.boundingBox())!.x, path).toBeGreaterThanOrEqual(0)
+    }
+  }
+})
+
+test('a new page starts at the top and Back returns to the old place', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 500 })
+  await page.goto('/designs')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+  await page.evaluate(() => scrollTo(0, 1200))
+  // dispatchEvent: a real click would scroll the link into view first.
+  await page.getByRole('link', { name: '/about', exact: true }).dispatchEvent('click')
+  await expect(page).toHaveURL('/about')
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+  await page.goBack()
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(1200)
+})
+
+test('an index.html address leads to the page itself', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/about/index.html')
+  await expect(page).toHaveURL('/about/')
+  await expect(page).toHaveTitle('enesoglu.com/about')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+  expect(errors).toEqual([])
+})
+
+test('forced colours keep the theme dot and the current-page dot', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await page.goto('/about')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+  for (const dot of ['.theme-dot', ".page-nav a[aria-current='page']"]) {
+    expect(await page.locator(dot).evaluate((element) => {
+      const background = getComputedStyle(element, '::before').backgroundColor
+      return background !== getComputedStyle(document.body).backgroundColor && background !== 'rgba(0, 0, 0, 0)'
+    }), dot).toBe(true)
+  }
+})
+
+test('phone targets and a short landscape poster dialog fit', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/about')
+  expect((await page.getByRole('link', { name: 'enesoglu.com', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/designs')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+  await page.getByRole('link', { name: 'architect', exact: true }).click()
+  expect(await page.getByRole('dialog').evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0)
+})
 
 test('review screenshots', async ({ page, browser }) => {
   const directory = process.env.SITE_REVIEW_DIR
