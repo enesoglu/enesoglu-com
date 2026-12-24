@@ -1,0 +1,288 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, devices } from '@playwright/test'
+import { join } from 'node:path'
+import { apps, appUrl, pages } from '../app/content'
+import { posters } from '../app/posters'
+
+const routes = ['/', ...pages.map((page) => `/${page}`), '/missing-page']
+
+test('links, route metadata, real 404 and same-origin resources under CSP', async ({ page, baseURL }) => {
+  const violations: string[] = []
+  const offsite: string[] = []
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(`CSP: ${event.violatedDirective}: ${event.blockedURI}`)
+    })
+  })
+  page.on('console', (message) => {
+    if (message.text().startsWith('CSP:')) violations.push(message.text())
+  })
+  const clientErrors: string[] = []
+  page.on('pageerror', (error) => clientErrors.push(error.message))
+  page.on('request', (request) => {
+    if (!request.url().startsWith(`${baseURL}/`)) offsite.push(request.url())
+  })
+  await page.goto('/')
+  for (const { name } of apps) {
+    await expect(page.getByRole('link', { name: `${name}.enesoglu.com`, exact: true })).toHaveAttribute('href', appUrl(name))
+  }
+  for (const path of routes) {
+    const response = await page.goto(path)
+    const missing = path === '/missing-page'
+    expect(response?.headers()['content-security-policy']).toContain("default-src 'none'")
+    expect(response?.headers()['cache-control']).toContain('no-cache')
+    await expect(page).toHaveTitle(missing ? 'enesoglu.com/nothing' : `enesoglu.com${path === '/' ? '' : path}`)
+    const canonical = missing ? '/404.html' : path
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', `https://enesoglu.com${canonical}`)
+    await expect(page.locator('meta[name=description]')).not.toHaveAttribute('content', '')
+    const social = await page.locator('meta[property="og:image"]').getAttribute('content')
+    expect(social).toMatch(/^https:\/\/enesoglu\.com\/social\/[\w-]+\.png$/)
+    const image = await page.request.get(new URL(social!).pathname)
+    expect(image.status()).toBe(200)
+    expect(image.headers()['content-type']).toBe('image/png')
+    expect(image.headers()['cache-control']).toContain('no-cache')
+    expect(response?.status()).toBe(missing ? 404 : 200)
+  }
+  await page.getByRole('link', { name: 'Go to the home page' }).click()
+  await expect(page).toHaveURL('/')
+  const asset = await page.locator('link[rel="stylesheet"]').first().getAttribute('href')
+  expect((await page.request.get(asset!)).headers()['cache-control']).toContain('immutable')
+  expect((await page.request.get('/assets/missing.js')).headers()['cache-control']).toBe('no-cache')
+  expect(violations).toEqual([])
+  expect(clientErrors).toEqual([])
+  expect(offsite).toEqual([])
+})
+
+test('theme is keyboard-operable, remembered and light initially', async ({ page }) => {
+  await page.goto('/')
+  const toggle = page.getByRole('button', { name: 'Dark theme' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Tab')
+  await expect(toggle).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.locator('html').getAttribute('data-theme')).toBe('dark')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  const rolla = page.getByRole('link', { name: 'rolla.enesoglu.com', exact: true })
+  await expect(rolla).toBeFocused()
+  await expect(rolla.locator('.app-shape')).toHaveCSS('opacity', '1')
+})
+
+test('poster opens and closes by keyboard, restoring focus', async ({ page }) => {
+  await page.goto('/designs')
+  const trigger = page.getByRole('link', { name: 'architect', exact: true })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'architect' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  await expect(trigger).toBeFocused()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).not.toBeVisible()
+})
+
+test('each page and every gallery link works without scripts', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  const page = await context.newPage()
+  try {
+    const references = new Set<string>()
+    for (const path of routes) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      for (const reference of await page.locator('[href^="/"], [src^="/"]').evaluateAll((elements) =>
+        elements.map((element) => element.getAttribute('href') ?? element.getAttribute('src')!),
+      )) references.add(reference)
+    }
+    await Promise.all(Array.from(references, async (reference) => {
+      expect((await page.request.get(reference)).status(), reference).toBe(200)
+    }))
+    for (const poster of posters) {
+      await page.goto('/designs')
+      const link = page.getByRole('link', { name: poster.title ?? poster.slug.replaceAll('-', ' '), exact: true })
+      await link.click()
+      await expect(page).toHaveURL(`/posters/${poster.slug}-0.webp`)
+    }
+  } finally {
+    await context.close()
+  }
+})
+
+test('reduced motion keeps the theme and page navigation still', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Dark theme' }).click()
+  await page.getByRole('link', { name: 'enesoglu.com/projects' }).click()
+  await expect(page).toHaveTitle('enesoglu.com/projects')
+  await page.getByRole('link', { name: '/about', exact: true }).click()
+  await expect(page).toHaveTitle('enesoglu.com/about')
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+})
+
+test('the address stays aligned while the suffix rises letter by letter', async ({ page }) => {
+  await page.goto('/projects')
+  await page.evaluate(() => document.fonts.ready)
+  const fixed = page.getByRole('link', { name: 'enesoglu.com', exact: true })
+  const position = await fixed.boundingBox()
+  await page.getByRole('link', { name: '/about', exact: true }).click()
+  await expect(page).toHaveTitle('enesoglu.com/about')
+  const heading = page.getByRole('heading', { level: 1 })
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveCSS('outline-style', 'none')
+  expect(await fixed.boundingBox()).toEqual(position)
+  const timings = await page.locator('.address-letter').evaluateAll((letters) => letters.map((letter) => {
+    const timing = letter.getAnimations()[0]?.effect?.getTiming()
+    return [Math.round(timing?.delay ?? -1), timing?.duration]
+  }))
+  expect(timings).toEqual(Array.from('/about', (_, index) => [18 * index, 280]))
+})
+
+test('keyboard navigation announces each destination at its heading', async ({ page }) => {
+  await page.goto('/')
+  const heading = page.getByRole('heading', { level: 1 })
+  await expect(heading).not.toBeFocused()
+  await page.getByRole('link', { name: 'enesoglu.com/projects', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/projects')
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveCSS('outline-style', 'solid')
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+  await expect(heading).toBeFocused()
+})
+
+test('touch plays each address in order for three rounds and then rests', async ({ browser }) => {
+  const context = await browser.newContext(devices['iPhone 13'])
+  const page = await context.newPage()
+  try {
+    await page.goto('/')
+    const animations = await page.locator('.app-name').evaluateAll((elements) => elements.map((el) => {
+      const timing = el.getAnimations()[0]?.effect?.getTiming()
+      return [timing?.delay, timing?.duration, timing?.iterations]
+    }))
+    expect(animations).toEqual(apps.map((_, index) => [1500 * index, 7500, 3]))
+    await page.evaluate(async () => {
+      const animations = document.getAnimations()
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = 700
+      }
+      await Promise.all(animations.map((animation) => animation.ready))
+    })
+    const active = page.locator('.rolla-shape')
+    await expect(active.locator('.app-name')).toHaveCSS('color', 'rgb(23, 71, 255)')
+    await expect(active.locator('.plain-dot')).toHaveCSS('color', 'rgba(0, 0, 0, 0)')
+    await expect(active.locator('.app-shape')).toHaveCSS('opacity', '1')
+    await page.evaluate(async () => {
+      await Promise.allSettled(document.getAnimations().map((animation) => {
+        animation.finish()
+        return animation.finished
+      }))
+    })
+    await expect(page.locator('.rolla-shape .app-shape')).toHaveCSS('opacity', '0')
+  } finally {
+    await context.close()
+  }
+})
+
+test('app exit covers the page for 520 ms and Back restores home', async ({ page }) => {
+  await page.route('https://rolla.enesoglu.com/**', (route) => route.fulfill({ body: 'rolla' }))
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+  await page.getByRole('link', { name: 'rolla.enesoglu.com', exact: true }).click()
+  expect(await page.locator('.app-cover').evaluate((el) => el.getAnimations()[0]?.effect?.getTiming().duration)).toBe(520)
+  await expect(page).toHaveURL('https://rolla.enesoglu.com/')
+  await page.goBack()
+  await expect(page.locator('.app-cover')).toBeHidden()
+})
+
+for (const restored of [true, false]) {
+  test(`full-screen app cover clears after ${restored ? 'a persisted page restore' : 'navigation that does not commit'}`, async ({ page }) => {
+    await page.route('https://rolla.enesoglu.com/**', (route) => route.fulfill({ status: 204 }))
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+    const request = page.waitForResponse('https://rolla.enesoglu.com/')
+    const cover = page.locator('.app-cover')
+    await page.getByRole('link', { name: 'rolla.enesoglu.com', exact: true }).click()
+    expect(await cover.evaluate((element) => {
+      element.getAnimations()[0].finish()
+      return [[0, 0], [innerWidth - 1, 0], [0, innerHeight - 1], [innerWidth - 1, innerHeight - 1]]
+        .every(([x, y]) => document.elementFromPoint(x, y) === element)
+    })).toBe(true)
+    await request
+    await expect(page).toHaveURL('/')
+    if (restored) {
+      const reverseDuration = await cover.evaluate((element) => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+        const animation = element.getAnimations()[0]
+        return Number(animation.effect?.getTiming().duration) / -animation.playbackRate
+      })
+      expect(reverseDuration).toBeCloseTo(420)
+      await expect(cover).toBeHidden({ timeout: 1500 })
+    } else {
+      await expect(cover).toBeHidden()
+    }
+    expect(await cover.evaluate((element) => element.getAnimations().length)).toBe(0)
+  })
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`${theme}: axe and no horizontal scrolling`, async ({ page }) => {
+    await page.addInitScript((theme) => localStorage.setItem('theme', theme), theme)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const path of routes) {
+      await page.goto(path)
+      await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+      for (const width of [360, 390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      }
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    }
+  })
+}
+
+test('review screenshots', async ({ page, browser }) => {
+  const directory = process.env.SITE_REVIEW_DIR
+  test.skip(!directory, 'Set SITE_REVIEW_DIR to capture the review images.')
+  if (!directory) return
+
+  const drawings = ['ana-sayfa', 'projects', 'designs', 'about', 'contact', '404']
+  await page.goto('/')
+  for (const theme of ['acik', 'koyu']) {
+    await page.evaluate((dark) => localStorage.setItem('theme', dark ? 'dark' : 'light'), theme === 'koyu')
+    for (const [label, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]] as const) {
+      await page.setViewportSize({ width, height })
+      for (const [index, path] of routes.entries()) {
+        await page.goto(path)
+        await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', String(theme === 'koyu'))
+        await page.screenshot({ path: join(directory, `${label}--${drawings[index]}--${theme}--built.png`) })
+      }
+    }
+  }
+  await page.evaluate(() => localStorage.setItem('theme', 'light'))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await page.getByRole('link', { name: 'receipt.enesoglu.com', exact: true }).hover()
+  await expect(page.locator('.receipt-shape .app-shape')).toHaveCSS('opacity', '1')
+  await page.screenshot({ path: join(directory, 'desktop--ustune-gelince--built.png') })
+
+  const phone = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 390, height: 844 } })
+  const touch = await phone.newPage()
+  for (const [time, dark, filename] of [[3850, false, 'sirayla-renklenme'], [850, true, 'koyu']] as const) {
+    if (dark) await touch.addInitScript(() => localStorage.setItem('theme', 'dark'))
+    await touch.goto('/')
+    await expect(touch.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', String(dark))
+    await touch.evaluate((time) => document.getAnimations().forEach((animation) => {
+      animation.pause()
+      animation.currentTime = time
+    }), time)
+    await touch.screenshot({ path: join(directory, `phone--${filename}--built.png`), scale: 'css' })
+  }
+  await phone.close()
+})
