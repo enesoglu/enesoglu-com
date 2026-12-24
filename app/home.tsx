@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from 'react'
 import { Link } from 'react-router'
+import { AppShape } from './app-shape'
 import { apps, appUrl, domain, metadata, pages } from './content'
 
 const introduction = 'I’m Enes Yıldız, a computer engineer. I build small web apps and put them on this domain.'
@@ -80,7 +81,7 @@ export default function Home() {
             <span className="prefix" aria-hidden="true">
               <span className="app-name">{name}</span>
               <span className="plain-dot">.</span>
-              <img className="app-shape" src={`/icons/${name}-dot.svg`} alt="" />
+              <AppShape className="app-shape" name={name} />
             </span>
             <span className="fixed-address">{domain}</span>
           </a>

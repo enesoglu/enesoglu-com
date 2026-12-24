@@ -1,3 +1,4 @@
+import { AppShape } from './app-shape'
 import { apps, appUrl, metadata } from './content'
 import { Chevron, Page } from './page'
 
@@ -10,7 +11,7 @@ export default function Projects() {
         {apps.map(({ name, description }) => (
           <li key={name}>
             <a className="link-row project-row" href={appUrl(name)}>
-              <img src={`/icons/${name}-dot.svg`} alt="" />
+              <AppShape className="project-shape" name={name} />
               <span className="project-name">{name}</span>
               <span className="project-description">{description}</span>
               <Chevron />

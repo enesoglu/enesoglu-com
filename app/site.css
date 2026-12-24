@@ -67,6 +67,10 @@
 
 .fixed-address { color: var(--color-fixed); }
 
+/* Brand: on the dark page coloured shapes use the lighter accent-text. */
+.shape { fill: var(--app-accent-text); }
+.shape-partner { fill: var(--app-partner); }
+
 .home { padding: 55px var(--gutter) 64px; }
 .introduction {
   max-width: 510px;
@@ -205,6 +209,7 @@
 
 .page-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 28px;
   margin-top: 34px;
@@ -269,11 +274,10 @@
   min-height: 92px;
   grid-template-columns: 84px 216px 1fr 24px;
 }
-.project-row img {
+.project-shape {
   width: auto;
   height: 44px;
   max-width: 46px;
-  object-fit: contain;
 }
 .project-name {
   font-size: 28px;
@@ -321,7 +325,7 @@
   color: var(--color-ink);
 }
 .poster-dialog::backdrop { background: rgb(0 0 0 / 75%); }
-.poster-dialog img { width: auto; max-height: 76dvh; object-fit: contain; }
+.poster-dialog img { width: auto; max-height: min(76dvh, 100dvh - 112px); object-fit: contain; }
 .poster-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .poster-dialog button { min-height: 44px; min-width: 44px; cursor: pointer; color: var(--color-quiet); }
 
@@ -348,6 +352,8 @@
 
   .page { padding: 22px var(--gutter) 20px; }
   .page-address { display: grid; font-size: 34px; line-height: 1.17; }
+  /* A 44px target without moving the drawn lines. */
+  .page-address .fixed-address { margin-block: -3px; padding-block: 3px; }
   .page-nav {
     gap: clamp(10px, 3.6vw, 14px);
     margin-top: 14px;
@@ -367,7 +373,7 @@
     align-content: start;
     padding-block: 16px 12px;
   }
-  .project-row img {
+  .project-shape {
     grid-row: span 2;
     align-self: start;
     margin-top: 5px;
@@ -390,6 +396,21 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+  /* The name may not slide aside, so there is no room for the shape: the name only changes colour. */
   .app-address .app-name { translate: none !important; }
+  .app-address .app-shape { display: none; }
+  .app-address .plain-dot { color: inherit !important; }
   .action:active { scale: none; }
+}
+
+@media (max-width: 359px) {
+  /* 320px (400% zoom): the longest names still fit on both sides of the axis. */
+  .address-list { --axis: calc(3.4em - 12px); font-size: 6.67vw; }
+}
+
+@media (forced-colors: active) {
+  /* Background colours are replaced here, which would erase the dots. */
+  .theme-dot::before,
+  .page-nav a[aria-current='page']::before { background: CanvasText; }
+  .action { border: 1px solid transparent; }
 }
