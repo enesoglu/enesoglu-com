@@ -304,7 +304,7 @@
   height: auto;
   aspect-ratio: 304 / 430;
   object-fit: contain;
-  object-position: center top;
+  object-position: left top;
 }
 .poster-caption {
   display: block;
