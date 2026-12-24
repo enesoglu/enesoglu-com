@@ -18,6 +18,10 @@ const mime = {
 
 createServer(async (request, response) => {
   const path = new URL(request.url, 'http://127.0.0.1').pathname
+  if (path.endsWith('/index.html')) {
+    response.writeHead(308, { Location: path.slice(0, -'index.html'.length).replace(/^\/+/, '/') }).end()
+    return
+  }
   const asset = resolve(root, `.${path}`)
   let file = asset
   let body
@@ -36,6 +40,7 @@ createServer(async (request, response) => {
     'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
     'Content-Security-Policy': policy,
     'X-Content-Type-Options': 'nosniff',
+    'Strict-Transport-Security': 'max-age=31536000',
     'Cache-Control': status === 200 && path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
   })
   response.end(body)

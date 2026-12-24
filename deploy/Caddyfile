@@ -12,6 +12,12 @@ enesoglu.com {
 	header @unversioned Cache-Control "no-cache"
 	header X-Content-Type-Options nosniff
 	header Referrer-Policy no-referrer
+	# This host only: the app subdomains decide for themselves.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# /about/index.html is the same file as /about/; only one of them is an address.
+	@index path_regexp index ^(.*/)index\.html$
+	redir @index {re.index.1} 308
 
 	@notFound path /404.html
 	error @notFound 404
