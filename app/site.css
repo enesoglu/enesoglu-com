@@ -361,7 +361,7 @@
   body:has(.home) .theme-dot::before { width: 26px; }
 
   .address-list {
-    --axis: clamp(0px, calc(50vw - 110px), 85px);
+    --axis: clamp(0px, calc(50vw - 107px), 85px);
     margin-top: 22px;
     font-size: clamp(24px, 6.67vw, 26px);
     line-height: 46px;
