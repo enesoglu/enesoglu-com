@@ -8,7 +8,7 @@ export const meta = () => metadata('designs', 'A gallery of posters on Enes Yıl
 // The pictures are not in the repository for now: a plain box stands in for each poster.
 export default function Designs() {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState(0)
 
   function open(index: number) {
     setSelected(index)
@@ -19,7 +19,7 @@ export default function Designs() {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
     if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     event.preventDefault()
-    setSelected((index) => index === null ? null : Math.min(Math.max(index + step, 0), posters.length - 1))
+    setSelected((index) => Math.min(Math.max(index + step, 0), posters.length - 1))
   }
 
   return (
@@ -40,14 +40,13 @@ export default function Designs() {
         className="poster-dialog"
         ref={dialog}
         aria-labelledby="poster-title"
-        onClose={() => setSelected(null)}
         onKeyDown={browse}
         onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}
       >
         <div className="poster-view">
           <header>
             <h2 id="poster-title" aria-live="polite">
-              {selected !== null && (posters[selected].title ?? `Poster ${selected + 1} of ${posters.length}`)}
+              {posters[selected].title ?? `Poster ${selected + 1} of ${posters.length}`}
             </h2>
             <form method="dialog"><button type="submit">Close</button></form>
           </header>
