@@ -87,6 +87,78 @@ test('poster opens and closes by keyboard, restoring focus', async ({ page }) =>
   await expect(dialog).not.toBeVisible()
 })
 
+test('poster dialog: arrow keys browse, the backdrop closes, never smaller than the preview', async ({ page }) => {
+  for (const [width, height] of [[360, 740], [844, 390], [1440, 900], [2560, 1000]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/designs')
+    await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+    const preview = page.getByRole('button', { name: 'architect', exact: true })
+    const small = (await preview.locator('.poster-box').boundingBox())!
+    await preview.click()
+    const dialog = page.getByRole('dialog')
+    const box = (await dialog.locator('.poster-box').boundingBox())!
+    expect(box.width).toBeGreaterThan(small.width)
+    expect(box.width / box.height).toBeCloseTo(304 / 430, 1)
+    await expect(dialog).toHaveAccessibleName('architect')
+    await page.keyboard.press('ArrowLeft')
+    await expect(dialog).toHaveAccessibleName('architect')
+    await page.keyboard.press('ArrowRight')
+    await expect(dialog).toHaveAccessibleName('daniel avery')
+    await page.keyboard.press('ArrowLeft')
+    await expect(dialog).toHaveAccessibleName('architect')
+    await dialog.locator('.poster-box').click()
+    await expect(dialog).toBeVisible()
+    await page.mouse.click(4, 4)
+    await expect(dialog).not.toBeVisible()
+    await expect(preview).toBeFocused()
+  }
+})
+
+test('page links keep their places and equal gaps on every page', async ({ page }) => {
+  for (const width of [320, 360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const places: number[][] = []
+    for (const name of pages) {
+      await page.goto(`/${name}`)
+      await page.evaluate(() => document.fonts.ready)
+      places.push(await page.locator('.page-nav a').evaluateAll((links) =>
+        links.flatMap((link) => [link.getBoundingClientRect().left, link.getBoundingClientRect().right].map(Math.round))))
+      const dot = await page.locator('.page-nav a[aria-current=page]').evaluate((link) =>
+        link.getBoundingClientRect().left + parseFloat(getComputedStyle(link, '::before').left))
+      expect(dot).toBeGreaterThanOrEqual(0)
+    }
+    for (const place of places) expect(place).toEqual(places[0])
+    if (width < 360) continue
+    const [, a, b, c, d, e, f] = places[0]
+    expect(d - c).toBeGreaterThan(0)
+    expect(Math.abs(b - a - (d - c))).toBeLessThanOrEqual(1)
+    expect(Math.abs(f - e - (d - c))).toBeLessThanOrEqual(1)
+  }
+})
+
+test('app names stay inside the margin when they slide, and the focus ring holds them', async ({ page }) => {
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    await page.evaluate(() => document.fonts.ready)
+    // A phone has no hover and centres the list, so there the screen is the limit.
+    const margin = width > 600 ? (await page.locator('.introduction').boundingBox())!.x : 1
+    for (const { name } of apps) {
+      const link = page.getByRole('link', { name: `${name}.enesoglu.com`, exact: true })
+      await page.keyboard.press('Tab')
+      while (!(await link.evaluate((element) => element === document.activeElement))) await page.keyboard.press('Tab')
+      await expect(link.locator('.app-shape')).toHaveCSS('opacity', '1')
+      const left = (await link.locator('.app-name').boundingBox())!.x
+      expect(left, `${name} at ${width}`).toBeGreaterThanOrEqual(margin - 1)
+      const ring = (await link.locator('.prefix').boundingBox())!
+      expect(ring.x).toBeLessThanOrEqual(left + 1)
+      const domain = (await link.locator('.fixed-address').boundingBox())!
+      expect(ring.x + ring.width).toBeCloseTo(domain.x, 0)
+      expect([ring.y, ring.height]).toEqual([domain.y, domain.height])
+    }
+  }
+})
+
 test('each page and its links work without scripts', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false })
   const page = await context.newPage()

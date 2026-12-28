@@ -79,7 +79,8 @@
 }
 
 .address-list {
-  --axis: clamp(89px, 16vw, 231px);
+  /* Room for the longest name, also when it slides aside. */
+  --axis: 3.65em;
   margin-top: 70px;
   font-size: clamp(26px, 5vw, 72px);
   font-weight: 800;
@@ -97,13 +98,15 @@
 }
 
 .app-address .fixed-address { position: relative; }
-.app-address:focus-visible {
-  outline: none;
-}
-.app-address:focus-visible .fixed-address {
+.app-address:focus-visible { outline: none; }
+/* The name hangs outside the link's box, so the ring is drawn in two halves
+   that meet at the axis, with room for the name to slide aside. */
+.app-address:focus-visible :is(.prefix, .fixed-address) {
   outline: 3px solid var(--color-ink);
   outline-offset: 2px;
 }
+.app-address:focus-visible .prefix { padding-left: var(--shift); clip-path: inset(-5px 0 -5px -5px); }
+.app-address:focus-visible .fixed-address { clip-path: inset(-5px -5px -5px 0); }
 
 .prefix {
   position: absolute;
@@ -211,7 +214,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 28px;
+  gap: 38px;
   margin-top: 34px;
   margin-bottom: 48px;
   font-size: 20px;
@@ -220,19 +223,29 @@
 }
 
 .page-nav a {
-  display: inline-flex;
-  align-items: center;
+  position: relative;
+  display: inline-grid;
+  align-content: center;
   min-height: 44px;
 }
-
-.page-nav a:first-child { margin-right: 12px; }
+/* Every item is as wide as its bold form and the dot hangs in the gap, so
+   nothing moves when the current page changes. */
+.page-nav a::after {
+  content: attr(href);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 700;
+}
 .page-nav a[aria-current='page'] {
-  gap: 8px;
   font-weight: 700;
   color: var(--color-ink);
 }
 .page-nav a[aria-current='page']::before {
   content: '';
+  position: absolute;
+  top: calc(50% - 5px);
+  left: -18px;
   width: 10px;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -321,15 +334,17 @@
   font-weight: 700;
 }
 .poster-dialog {
-  max-width: min(900px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
   max-height: calc(100% - 32px);
   margin: auto;
-  padding: 16px;
   background: var(--color-paper);
   color: var(--color-ink);
 }
 .poster-dialog::backdrop { background: rgb(0 0 0 / 75%); }
-.poster-dialog .poster-box { height: min(76dvh, 100dvh - 112px); max-width: 100%; }
+/* As large as the window allows. The padding is inside, so a click on the
+   dialog element itself is a click on the backdrop. */
+.poster-view { padding: 16px; }
+.poster-dialog .poster-box { width: min(100vw - 64px, (100dvh - 108px) * 304 / 430); }
 .poster-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .poster-dialog button { min-height: 44px; min-width: 44px; cursor: pointer; color: var(--color-quiet); }
 
@@ -359,13 +374,12 @@
   /* A 44px target without moving the drawn lines. */
   .page-address .fixed-address { margin-block: -3px; padding-block: 3px; }
   .page-nav {
-    gap: clamp(10px, 3.6vw, 14px);
+    gap: 0 clamp(18px, 5.6vw, 22px);
     margin-top: 14px;
     margin-bottom: 30px;
     font-size: 16px;
   }
-  .page-nav a:first-child { margin-right: 10px; }
-  .page-nav a[aria-current='page']::before { width: 8px; }
+  .page-nav a[aria-current='page']::before { top: calc(50% - 4px); left: -13px; width: 8px; }
 
   .lead { font-size: 24px; line-height: 1.3; letter-spacing: -.015em; }
   .action { width: 100%; }
