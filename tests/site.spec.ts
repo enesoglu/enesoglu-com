@@ -2,7 +2,6 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, devices } from '@playwright/test'
 import { join } from 'node:path'
 import { apps, appUrl, pages } from '../app/content'
-import { posters } from '../app/posters'
 
 const routes = ['/', ...pages.map((page) => `/${page}`), '/missing-page']
 
@@ -74,7 +73,7 @@ test('theme is keyboard-operable, remembered and light initially', async ({ page
 
 test('poster opens and closes by keyboard, restoring focus', async ({ page }) => {
   await page.goto('/designs')
-  const trigger = page.getByRole('link', { name: 'architect', exact: true })
+  const trigger = page.getByRole('button', { name: 'architect', exact: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'architect' })
@@ -88,7 +87,7 @@ test('poster opens and closes by keyboard, restoring focus', async ({ page }) =>
   await expect(dialog).not.toBeVisible()
 })
 
-test('each page and every gallery link works without scripts', async ({ browser }) => {
+test('each page and its links work without scripts', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false })
   const page = await context.newPage()
   try {
@@ -103,12 +102,6 @@ test('each page and every gallery link works without scripts', async ({ browser 
     await Promise.all(Array.from(references, async (reference) => {
       expect((await page.request.get(reference)).status(), reference).toBe(200)
     }))
-    for (const poster of posters) {
-      await page.goto('/designs')
-      const link = page.getByRole('link', { name: poster.title ?? poster.slug.replaceAll('-', ' '), exact: true })
-      await link.click()
-      await expect(page).toHaveURL(`/posters/${poster.slug}-0.webp`)
-    }
   } finally {
     await context.close()
   }
@@ -322,7 +315,7 @@ test('phone targets and a short landscape poster dialog fit', async ({ page }) =
   await page.setViewportSize({ width: 844, height: 390 })
   await page.goto('/designs')
   await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
-  await page.getByRole('link', { name: 'architect', exact: true }).click()
+  await page.getByRole('button', { name: 'architect', exact: true }).click()
   expect(await page.getByRole('dialog').evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0)
 })
 

@@ -303,12 +303,16 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 76px 32px;
 }
-.poster-preview img {
+.poster-preview {
+  display: block;
   width: 100%;
-  height: auto;
+  text-align: left;
+  cursor: pointer;
+}
+.poster-box {
+  display: block;
   aspect-ratio: 304 / 430;
-  object-fit: contain;
-  object-position: left top;
+  background: var(--color-line);
 }
 .poster-caption {
   display: block;
@@ -325,7 +329,7 @@
   color: var(--color-ink);
 }
 .poster-dialog::backdrop { background: rgb(0 0 0 / 75%); }
-.poster-dialog img { width: auto; max-height: min(76dvh, 100dvh - 112px); object-fit: contain; }
+.poster-dialog .poster-box { height: min(76dvh, 100dvh - 112px); max-width: 100%; }
 .poster-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .poster-dialog button { min-height: 44px; min-width: 44px; cursor: pointer; color: var(--color-quiet); }
 
@@ -412,5 +416,5 @@
   /* Background colours are replaced here, which would erase the dots. */
   .theme-dot::before,
   .page-nav a[aria-current='page']::before { background: CanvasText; }
-  .action { border: 1px solid transparent; }
+  .action, .poster-box { border: 1px solid transparent; }
 }

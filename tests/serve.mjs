@@ -9,7 +9,6 @@ const mime = {
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
-  '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
   '.xml': 'application/xml',
