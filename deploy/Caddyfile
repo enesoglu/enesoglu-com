@@ -16,8 +16,11 @@ enesoglu.com {
 	header Strict-Transport-Security "max-age=31536000"
 
 	# /about/index.html is the same file as /about/; only one of them is an address.
-	@index path_regexp index ^(.*/)index\.html$
-	redir @index {re.index.1} 308
+	# The capture starts with none of /, \ or a control character and the target is
+	# rebuilt from one slash: //evil.example/, /\evil.example/ or a tab the browser
+	# strips would all name another host.
+	@index path_regexp index ^/+(|[^/\\\x00-\x1f\x7f].*/)index\.html$
+	redir @index /{re.index.1} 308
 
 	@notFound path /404.html
 	error @notFound 404
