@@ -340,6 +340,7 @@
   max-width: calc(100% - 32px);
   max-height: calc(100% - 32px);
   margin: auto;
+  padding: 0;
   background: var(--color-paper);
   color: var(--color-ink);
 }
@@ -347,8 +348,9 @@
 /* As large as the window allows. The padding is inside, so a click on the
    dialog element itself is a click on the backdrop. */
 .poster-view { padding: 16px; }
-.poster-dialog .poster-box { width: min(100vw - 64px, (100dvh - 108px) * 304 / 430); }
+.poster-dialog .poster-box { width: min(100vw - 64px, (100dvh - 108px) * 304 / 430); max-width: 100%; }
 .poster-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.poster-dialog header h2 { line-height: 1.25; }
 .poster-dialog button { min-height: 44px; min-width: 44px; cursor: pointer; color: var(--color-quiet); }
 
 @media (max-width: 900px) {
