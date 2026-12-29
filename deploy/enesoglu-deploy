@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Publishes one build of enesoglu.com, read as a tar.gz from stdin, and rolls back if it does not work.
+# Installed by hand as /usr/local/sbin/enesoglu-deploy (root:root 0755); see README.md.
+# Merging a change to this file does not update the server.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 022
+
+[[ $# -eq 1 && "$1" =~ ^[0-9a-f]{40}$ ]] || {
+  echo 'Usage: enesoglu-deploy <full 40-character commit SHA> < site.tar.gz' >&2
+  exit 2
+}
+sha=$1
+caddyfile=/etc/caddy/Caddyfile
+log_file=/var/log/enesoglu-deploy.log
+keep=5
+max_upload=$((20 * 1024 * 1024))
+max_unpacked=$((100 * 1024 * 1024))
+cd /srv/enesoglu
+
+exec 9>/run/enesoglu-deploy.lock
+flock -n 9 || { echo 'Another deploy is running.' >&2; exit 75; }
+
+# A dropped SSH connection must not stop the script between the switch and the rollback.
+trap '' HUP PIPE
+
+# The caller's output ends up in public CI logs, so command output goes only to the log file.
+touch "$log_file"
+chmod 600 "$log_file"
+say() {
+  printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >>"$log_file"
+  printf '%s\n' "$*" 2>/dev/null || true
+}
+die() { say "ERROR: $*"; exit 1; }
+
+now=$((10#$(TZ=Europe/Istanbul date +%H%M)))
+if ((now >= 430 && now < 800)); then
+  die 'The server backups run now (04:30-08:00 in Istanbul). Run this job again later.'
+fi
+
+work=$(mktemp -d .upload.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+chmod 755 "$work"
+install -d -o nobody -g nogroup "$work/files"
+timeout 120 head -c $((max_upload + 1)) >"$work/site.tar.gz" || die 'The upload did not finish.'
+(($(stat -c %s "$work/site.tar.gz") <= max_upload)) || die 'The upload is too large.'
+
+# The archive is not trusted: unpack it without privileges and accept only plain files.
+gzip -dc "$work/site.tar.gz" 2>>"$log_file" | head -c "$max_unpacked" |
+  runuser -u nobody -- tar -x -C "$work/files" --no-same-owner --no-same-permissions 2>>"$log_file" ||
+  die 'The upload is not a valid archive.'
+[[ -z "$(find "$work/files" \( ! -type f ! -type d \) -o \( -type f -links +1 \))" ]] || die 'The archive contains links or special files.'
+[[ "$(ls -A "$work/files")" == $'Caddyfile\nclient\nsecurity.caddy' ]] || die 'The archive does not have the expected files.'
+for page in index.html 404.html; do
+  [[ -s "$work/files/client/$page" ]] || die "client/$page is missing."
+done
+
+# Caddy runs this file as configuration, so it may only be one plain header.
+policy=$(tr -d '\0' <"$work/files/security.caddy")
+[[ "$policy" =~ ^header\ Content-Security-Policy\ \"([A-Za-z0-9\ \;:\'+/=_.*-]+)\"$ ]] || die 'security.caddy is not a single policy header.'
+csp=${BASH_REMATCH[1]}
+
+# The Caddyfile is root's to change. Refuse a build that was made for a different site block.
+awk '/^enesoglu\.com \{/{s=1} s{print} s&&/^\}/{s=0}' "$caddyfile" | cmp -s - "$work/files/Caddyfile" ||
+  die 'The enesoglu.com block on the server differs from this commit. Install it by hand first; see README.md.'
+
+previous=$(readlink current) || die 'There is no current release.'
+release=releases/$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:7}
+mkdir "$work/release"
+cp -r --no-preserve=all "$work/files/client" "$work/release/client"
+printf '%s\n' "$policy" >"$work/release/security.caddy"
+mv -T "$work/release" "$release"
+
+activate() {
+  rm -f current.tmp
+  ln -s "$1" current.tmp && mv -T current.tmp current &&
+    caddy validate --config "$caddyfile" --adapter caddyfile >>"$log_file" 2>&1 &&
+    systemctl reload caddy >>"$log_file" 2>&1
+}
+fetch() { curl -sk --max-time 10 --resolve enesoglu.com:443:127.0.0.1 "$@" 2>>"$log_file"; }
+healthy() {
+  local policy_line=$1
+  for _ in {1..5}; do
+    if fetch https://enesoglu.com/ | cmp -s - current/client/index.html &&
+      [[ "$(fetch -o /dev/null -w '%{http_code}' https://enesoglu.com/no-such-page)" == 404 ]] &&
+      [[ "$(fetch -o /dev/null -w '%header{content-security-policy}' https://enesoglu.com/)" == "$policy_line" ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+say "Deploying $sha as $release (current: $previous)"
+if ! { activate "$release" && healthy "$csp"; }; then
+  say "ERROR: $release does not work; rolling back to $previous."
+  old=$(<"$previous/security.caddy")
+  old=${old#*\"}
+  if activate "$previous" && healthy "${old%\"}"; then
+    rm -rf -- "$release"
+    say "Rolled back to $previous. Details: $log_file"
+    exit 1
+  fi
+  say "ERROR: ROLLBACK FAILED. The site may be down. Details: $log_file"
+  exit 3
+fi
+say "Deployed $sha"
+
+ls -1 releases | sort -r | tail -n +$((keep + 1)) | while read -r old; do
+  [[ "releases/$old" == "$release" || "releases/$old" == "$previous" ]] || rm -rf -- "releases/$old"
+done
