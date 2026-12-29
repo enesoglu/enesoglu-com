@@ -159,6 +159,26 @@ test('app names stay inside the margin when they slide, and the focus ring holds
   }
 })
 
+test('home shows every address without scrolling on common screens', async ({ page }) => {
+  // 1520 x 729 is a maximized window on a 1920 x 1080 screen at 125% scaling.
+  for (const [width, height] of [[1900, 911], [1520, 729], [1440, 900], [1366, 633], [1280, 585], [1024, 600], [390, 664]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await page.evaluate(() => document.fonts.ready)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight), `${width} x ${height}`).toBe(height)
+    await expect(page.getByRole('link', { name: 'enesoglu.com/contact' })).toBeInViewport({ ratio: 1 })
+  }
+  // Too short for nine 44px rows: the page scrolls instead of cutting them off.
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.getByRole('link', { name: 'enesoglu.com/contact' }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('link', { name: 'enesoglu.com/contact' })).toBeInViewport({ ratio: 1 })
+})
+
+test('contact offers an email address', async ({ page }) => {
+  await page.goto('/contact')
+  await expect(page.getByRole('link', { name: 'yildiz_enes@hotmail.com' })).toHaveAttribute('href', 'mailto:yildiz_enes@hotmail.com')
+})
+
 test('each page and its links work without scripts', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false })
   const page = await context.newPage()

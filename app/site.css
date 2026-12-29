@@ -71,7 +71,7 @@
 .shape { fill: var(--app-accent-text); }
 .shape-partner { fill: var(--app-partner); }
 
-.home { padding: 55px var(--gutter) 64px; }
+.home { padding: 55px var(--gutter) 20px; }
 .introduction {
   max-width: 510px;
   font-size: 20px;
@@ -81,11 +81,14 @@
 .address-list {
   /* Room for the longest name, also when it slides aside. */
   --axis: 3.65em;
-  margin-top: 70px;
-  font-size: clamp(26px, 5vw, 72px);
+  /* The nine rows shrink with the window's height, so the whole list shows without scrolling.
+     The gap takes what the padding, the introduction (111px) and the rows leave. */
+  --row: clamp(44px, min(4.86vw, 7.78vh), 70px);
+  margin-top: clamp(16px, calc(100vh - 111px - 9 * var(--row) - 20px), 70px);
+  font-size: clamp(26px, min(5vw, 8vh), 72px);
   font-weight: 800;
   letter-spacing: -.03em;
-  line-height: clamp(44px, 4.86vw, 70px);
+  line-height: var(--row);
 }
 
 .address {
