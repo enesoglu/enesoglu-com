@@ -5,9 +5,15 @@ import { posters } from './posters'
 
 export const meta = () => metadata('designs', 'A gallery of posters on Enes Yıldız’s site.')
 
+function isOutside(element: HTMLElement, x: number, y: number) {
+  const box = element.getBoundingClientRect()
+  return x < box.left || x > box.right || y < box.top || y > box.bottom
+}
+
 // The pictures are not in the repository for now: a plain box stands in for each poster.
 export default function Designs() {
   const dialog = useRef<HTMLDialogElement>(null)
+  const backdropPress = useRef(false)
   const [selected, setSelected] = useState(0)
 
   function open(index: number) {
@@ -41,7 +47,18 @@ export default function Designs() {
         ref={dialog}
         aria-labelledby="poster-title"
         onKeyDown={browse}
-        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}
+        onPointerDown={(event) => {
+          backdropPress.current = event.target === event.currentTarget &&
+            isOutside(event.currentTarget, event.clientX, event.clientY)
+        }}
+        onClick={(event) => {
+          const startedOutside = backdropPress.current
+          backdropPress.current = false
+          if (startedOutside && event.target === event.currentTarget && event.detail > 0 &&
+            isOutside(event.currentTarget, event.clientX, event.clientY)) {
+            event.currentTarget.close()
+          }
+        }}
       >
         <div className="poster-view">
           <header>

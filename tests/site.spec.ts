@@ -115,6 +115,31 @@ test('poster dialog: arrow keys browse, the backdrop closes, never smaller than 
   }
 })
 
+test('poster dialog stays open on pointer drags across its edge', async ({ page }) => {
+  await page.goto('/designs')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+  await page.getByRole('button', { name: 'architect', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const box = (await dialog.locator('.poster-box').boundingBox())!
+  const insideX = box.x + box.width / 2
+  const insideY = box.y + box.height / 2
+
+  await page.mouse.move(insideX, insideY)
+  await page.mouse.down()
+  await page.mouse.move(4, 4)
+  await page.mouse.up()
+  await expect(dialog).toBeVisible()
+
+  await page.mouse.move(4, 4)
+  await page.mouse.down()
+  await page.mouse.move(insideX, insideY)
+  await page.mouse.up()
+  await expect(dialog).toBeVisible()
+
+  await page.mouse.click(4, 4)
+  await expect(dialog).not.toBeVisible()
+})
+
 test('page links keep their places and equal gaps on every page', async ({ page }) => {
   for (const width of [320, 360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
@@ -290,6 +315,7 @@ test('app exit covers the page for 520 ms and Back restores home', async ({ page
 
 for (const restored of [true, false]) {
   test(`full-screen app cover clears after ${restored ? 'a persisted page restore' : 'navigation that does not commit'}`, async ({ page }) => {
+    if (!restored) await page.clock.install()
     await page.route('https://rolla.enesoglu.com/**', (route) => route.fulfill({ status: 204 }))
     await page.goto('/')
     await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
@@ -312,9 +338,106 @@ for (const restored of [true, false]) {
       expect(reverseDuration).toBeCloseTo(420)
       await expect(cover).toBeHidden({ timeout: 1500 })
     } else {
+      await page.clock.fastForward(10_000)
+      await expect(cover).toBeVisible()
+      await page.clock.fastForward(5_000)
       await expect(cover).toBeHidden()
     }
     expect(await cover.evaluate((element) => element.getAnimations().length)).toBe(0)
+  })
+}
+
+test('full-screen app cover stays up during a slow navigation', async ({ page }) => {
+  let deliver = () => {}
+  const response = new Promise<void>((resolve) => { deliver = resolve })
+  await page.route('https://rolla.enesoglu.com/**', async (route) => {
+    await response
+    await route.fulfill({ body: 'rolla' }).catch(() => {})
+  })
+  try {
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+    let hiddenEarly = false
+    const checked = new Promise<boolean>((resolve) => {
+      page.on('console', (message) => {
+        const text = message.text()
+        if (text === 'cover:hidden') hiddenEarly = true
+        if (text === 'cover:visible') resolve(true)
+        if (text === 'cover:missing') resolve(false)
+      })
+    })
+    await page.evaluate(() => {
+      const cover = document.querySelector<HTMLElement>('.app-cover')!
+      new MutationObserver(() => {
+        if (cover.hidden) {
+          console.info('cover:hidden')
+          return
+        }
+        const animation = cover.getAnimations()[0]
+        if (!animation) {
+          console.info('cover:missing')
+          return
+        }
+        void animation.finished.then(() => {
+          window.setTimeout(() => {
+            const full = [[0, 0], [innerWidth - 1, 0], [0, innerHeight - 1], [innerWidth - 1, innerHeight - 1]]
+              .every(([x, y]) => document.elementFromPoint(x, y) === cover)
+            console.info(!cover.hidden && full ? 'cover:visible' : 'cover:missing')
+          }, 4000)
+        }).catch(() => console.info('cover:missing'))
+      }).observe(cover, { attributes: true, attributeFilter: ['hidden'] })
+    })
+    const request = page.waitForRequest('https://rolla.enesoglu.com/')
+    await page.getByRole('link', { name: 'rolla.enesoglu.com', exact: true }).click()
+    await request
+    expect(await checked).toBe(true)
+    expect(hiddenEarly).toBe(false)
+    deliver()
+    await expect(page).toHaveURL('https://rolla.enesoglu.com/')
+  } finally {
+    deliver()
+  }
+})
+
+for (const dismiss of ['Escape', 'click'] as const) {
+  test(`full-screen app cover cancels navigation on ${dismiss}`, async ({ page }) => {
+    let entered = () => {}
+    const requested = new Promise<void>((resolve) => { entered = resolve })
+    let release = () => {}
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    let settled = () => {}
+    const handled = new Promise<void>((resolve) => { settled = resolve })
+    await page.route('https://rolla.enesoglu.com/**', async (route) => {
+      entered()
+      await pending
+      await route.fulfill({ body: 'rolla' }).catch(() => {})
+      settled()
+    })
+    try {
+      await page.goto('/')
+      await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
+      const cover = page.locator('.app-cover')
+      await page.getByRole('link', { name: 'rolla.enesoglu.com', exact: true }).click()
+      await requested
+      const aborted = page.waitForEvent('requestfailed', {
+        predicate: (failed) => failed.url() === 'https://rolla.enesoglu.com/',
+        timeout: 1500,
+      })
+      if (dismiss === 'Escape') {
+        await page.keyboard.press('Escape')
+      } else {
+        const { width, height } = page.viewportSize()!
+        await page.mouse.click(width / 2, height / 2)
+      }
+      await aborted
+      await expect(cover).toBeHidden({ timeout: 1500 })
+      expect(await cover.evaluate((element) => element.getAnimations().length)).toBe(0)
+      release()
+      await handled
+      await expect(page).toHaveURL('/')
+    } finally {
+      release()
+    }
   })
 }
 
@@ -439,6 +562,42 @@ test('phone targets and a short landscape poster dialog fit', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
   await page.getByRole('button', { name: 'architect', exact: true }).click()
   expect(await page.getByRole('dialog').evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 667, height: 375 })
+  await page.evaluate(() => document.fonts.ready)
+  await page.getByRole('button', { name: 'macintosh', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Poster 12 of 14' })
+  await expect(dialog).toBeVisible()
+  expect(await dialog.evaluate((el) => {
+    const heading = el.querySelector('h2')!
+    heading.style.maxWidth = `${Math.ceil(heading.getBoundingClientRect().width * 0.7)}px`
+    try {
+      const lines = Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight))
+      return [lines, el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]
+    } finally {
+      heading.style.maxWidth = ''
+    }
+  })).toEqual([2, 0, 0])
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'architect', exact: true }).click()
+  const portraitDialog = page.getByRole('dialog', { name: 'architect' })
+  await expect(portraitDialog).toBeVisible()
+  const narrowed = await portraitDialog.evaluate((el) => {
+    el.style.maxWidth = 'calc(100% - 52px)'
+    try {
+      const box = el.querySelector('.poster-box')!.getBoundingClientRect()
+      return {
+        overflow: [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth],
+        ratio: box.width / box.height,
+      }
+    } finally {
+      el.style.maxWidth = ''
+    }
+  })
+  expect(narrowed.overflow).toEqual([0, 0])
+  expect(narrowed.ratio).toBeCloseTo(304 / 430, 1)
 })
 
 test('review screenshots', async ({ page, browser }) => {
