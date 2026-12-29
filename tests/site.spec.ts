@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, devices } from '@playwright/test'
+import { get } from 'node:http'
 import { join } from 'node:path'
 import { apps, appUrl, pages } from '../app/content'
 
@@ -381,11 +382,40 @@ test('a new page starts at the top and Back returns to the old place', async ({ 
 test('an index.html address leads to the page itself', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto('/about/index.html')
-  await expect(page).toHaveURL('/about/')
-  await expect(page).toHaveTitle('enesoglu.com/about')
+  for (const [address, url] of [['/index.html', '/'], ['/about/index.html', '/about/'], ['/designs/index.html', '/designs/']]) {
+    await page.goto(address)
+    await expect(page).toHaveURL(url)
+    await expect(page).toHaveTitle(`enesoglu.com${url === '/' ? '' : url.slice(0, -1)}`)
+  }
   await expect(page.getByRole('button', { name: 'Dark theme' })).toBeEnabled()
   expect(errors).toEqual([])
+})
+
+test('a doubled-slash, backslashed or tabbed index.html address cannot leave this site', async ({ baseURL }) => {
+  // tests/serve.mjs already collapses these paths, so only the deployment configuration shows its own behaviour.
+  test.skip(!process.env.SITE_CADDY, 'Set SITE_CADDY to check the deployment configuration.')
+  const { hostname, port } = new URL(baseURL!)
+  const open = (path: string) => new Promise<{ status: number; location: string | undefined }>((resolve, reject) => {
+    get({ hostname, port, path }, (response) => {
+      response.resume()
+      resolve({ status: response.statusCode!, location: response.headers.location })
+    }).on('error', reject)
+  })
+  // Caddy cleans doubled slashes before matching, so this address stays on this site.
+  const doubled = await open('//evil.example/index.html')
+  expect(doubled.status).toBe(308)
+  expect(doubled.location).toBe('/evil.example/')
+  // %5C decodes to a backslash, which the redirect must not capture: a browser reads
+  // a Location like /\evil.example/ as https://evil.example/. Windows Caddy folds the
+  // backslash into a slash itself, so there it still redirects to /evil.example/.
+  const backslashed = await open('/%5Cevil.example/index.html')
+  if (backslashed.status === 308) expect(backslashed.location).toBe('/evil.example/')
+  else expect(backslashed.status).toBe(404)
+  // %09 decodes to a tab, which a browser strips from a Location before resolving it:
+  // a Location like /\t/evil.example/ would lead to https://evil.example/. Control
+  // characters are refused, so this address gets the 404 page instead of a redirect.
+  const tabbed = await open('/%09/evil.example/index.html')
+  expect(tabbed.status).toBe(404)
 })
 
 test('forced colours keep the theme dot and the current-page dot', async ({ page }) => {
