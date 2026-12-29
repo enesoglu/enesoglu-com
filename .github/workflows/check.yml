@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Runs on main go one at a time, so an older commit never goes live after a newer one.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'deploy-production' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -21,3 +26,81 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run check
+      - name: Pack the site
+        if: github.event_name == 'push'
+        run: |
+          cp deploy/Caddyfile build/Caddyfile
+          tar -C build -czf site.tar.gz Caddyfile client security.caddy
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: site
+          path: site.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    environment:
+      name: production
+      url: https://enesoglu.com
+    steps:
+      - name: Check deployment secrets
+        id: guard
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then
+              echo '::warning::Deployment skipped: configure the production deployment secrets; see README.md.'
+              exit 0
+            fi
+          done
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          name: site
+
+      # One SSH connection, never retried: repeated failures would trigger fail2ban.
+      # The key can only run /usr/local/sbin/enesoglu-deploy.
+      - name: Deploy this commit
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          # Secrets set from Windows may contain CRLF.
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
+          ssh -T -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -o ConnectionAttempts=1 -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA" < site.tar.gz
+
+      - name: Check the public site
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          tar -xzf site.tar.gz
+          for _ in {1..6}; do
+            if curl -sS --max-time 30 https://enesoglu.com/ | cmp - client/index.html &&
+              [[ "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://enesoglu.com/no-such-page)" == 404 ]]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo '::error::https://enesoglu.com is not serving this build.'
+          exit 1

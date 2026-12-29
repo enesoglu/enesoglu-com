@@ -1,0 +1,2 @@
+# These run on the server or are compared with files there.
+deploy/* text eol=lf
